@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{{ t('Cuentas de seguimiento') }}{% endblock %}
+{% macro account_fields(item) %}
+  <label>{{ t('Nombre') }}<input name="name" required maxlength="80" value="{{ item.name if item else '' }}"></label>
+  <label>{{ t('URL del bridge') }}
+    <input type="url" name="bridge_url" placeholder="{{ default_bridge }}" value="{{ item.bridge_url if item else '' }}"
+           {% if not item or item.id != 1 %}required{% endif %}>
+    {% if item and item.id == 1 %}<small>{{ t('En blanco usa el bridge configurado en la instalación.') }}</small>{% endif %}
+  </label>
+{% endmacro %}
+{% block content %}
+  <section class="panel">
+    <p class="eyebrow">SolarCost</p>
+    <h2>{{ t('Cuentas de seguimiento') }}</h2>
+    <p>{{ t('Elegí la instalación que querés consultar.') }}</p>
+    <div class="site-grid">
+      {% for item in accounts %}
+        <article class="site-card">
+          <h3>{{ item.name }}</h3>
+          <form method="post" action="{{ url_for('select_tracking', account_id=item.id) }}">
+            <button class="primary-button">{{ t('Abrir dashboard') }}</button>
+          </form>
+          {% if can_manage %}
+            <details><summary>{{ t('Editar') }}</summary>
+              <form class="stack-form" method="post" action="{{ url_for('save_tracking', account_id=item.id) }}">
+                {{ account_fields(item) }}<button class="ghost-button">{{ t('Guardar') }}</button>
+              </form>
+            </details>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% if can_manage %}
+    <section class="panel">
+      <h2>{{ t('Agregar cuenta de seguimiento') }}</h2>
+      <p>{{ t('Cada cuenta tiene sus propios períodos, tarifas y bridge. Los usuarios habilitados pueden consultarlas con su rol habitual.') }}</p>
+      <form class="stack-form" method="post" action="{{ url_for('save_tracking') }}">
+        {{ account_fields(none) }}<button class="primary-button">{{ t('Agregar') }}</button>
+      </form>
+    </section>
+  {% endif %}
+{% endblock %}

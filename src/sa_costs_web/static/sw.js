@@ -1,4 +1,4 @@
-const CACHE_NAME = "energy-costs-shell-v4";
+const CACHE_NAME = "energy-costs-shell-v5";
 const APP_SHELL = [
   "/static/app.css",
   "/static/app.js",
@@ -47,7 +47,10 @@ self.addEventListener("fetch", function (event) {
 
   // Let the browser handle HTML navigations because auth flows use redirects.
   if (isDocumentRequest(event.request)) {
-    event.respondWith(fetch(event.request));
+    return;
+  }
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || !APP_SHELL.includes(url.pathname)) {
     return;
   }
 

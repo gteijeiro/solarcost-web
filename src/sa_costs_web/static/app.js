@@ -150,7 +150,7 @@
   }
 
   function buildChartOption(config, mode) {
-    var darkArea = mode === "area";
+    var darkArea = mode === "area" || document.documentElement.dataset.theme === "dark";
     var isMobile = window.innerWidth <= 720;
     var axisColor = darkArea ? "rgba(255,255,255,0.72)" : "#59676b";
     var lineColor = darkArea ? "rgba(255,255,255,0.10)" : "rgba(31,42,46,0.10)";
@@ -258,6 +258,33 @@
   function initializeCharts() {
     if (!window.echarts) {
       return;
+    }
+
+    var balance = document.querySelector("[data-savings-chart]");
+    if (balance) {
+      var billed = Number(balance.dataset.billed);
+      var saved = Number(balance.dataset.saved);
+      var data = [
+        { name: balance.dataset.billedLabel, value: billed, itemStyle: {color: "#478bd3"} },
+        { name: balance.dataset.savedLabel, value: saved, itemStyle: {color: "#1fa382"} }
+      ];
+      var chart = window.echarts.init(balance, null, {renderer: "svg"});
+      var option = {tooltip: {trigger: "item", valueFormatter: function (value) { return formatValue(value, "money"); }}};
+      if (billed >= 0 && saved >= 0) {
+        option.series = [{type: "pie", radius: ["55%", "84%"], label: {show: false}, data: data}];
+      } else {
+        // A credit or negative savings cannot be represented as a slice.
+        option.grid = {left: 10, right: 10, top: 20, bottom: 10, containLabel: true};
+        option.xAxis = {type: "value", axisLabel: {formatter: function (n) { return formatAxisTick(n, "money"); }}};
+        option.yAxis = {type: "category", data: data.map(function (d) { return d.name; })};
+        option.series = [{type: "bar", data: data, barMaxWidth: 30}];
+      }
+      chart.setOption(option);
+      if (window.ResizeObserver) {
+        new ResizeObserver(function () { chart.resize(); }).observe(balance);
+      } else {
+        window.addEventListener("resize", function () { chart.resize(); });
+      }
     }
 
     document.querySelectorAll("[data-echart]").forEach(function (root) {

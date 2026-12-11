@@ -5,12 +5,16 @@ import hmac
 import json
 import logging
 import re
+import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
 from functools import wraps
 from html import escape
 from pathlib import Path
+from threading import Lock
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 from flask import (
     Flask,
@@ -18,6 +22,7 @@ from flask import (
     abort,
     current_app,
     flash,
+    g,
     has_request_context,
     jsonify,
     redirect,
@@ -219,6 +224,8 @@ def create_app(config: WebConfig) -> Flask:
     app.logger.setLevel(getattr(logging, config.log_level, logging.INFO))
     app.extensions["repo"] = CostsRepository(config.db_path)
     app.extensions["web_config"] = config
+    tracking_repos = {1: app.extensions["repo"]}
+    repo_lock = Lock()
 
     @app.template_filter("money")
     def money_filter(value: Any) -> Markup:
@@ -244,8 +251,9 @@ def create_app(config: WebConfig) -> Flask:
             "current_user": current_user,
             "can_manage": is_admin_user(current_user),
             "role_label": role_label_text(str((current_user or {}).get("role") or ""), current_language),
-            "has_users": get_repo().user_count() > 0,
-            "bridge_url": get_web_config().bridge_url,
+            "has_users": identity_repo().user_count() > 0,
+            "bridge_url": current_bridge_url(),
+            "tracking_account": g.get("tracking_account"),
             "current_language": current_language,
             "current_locale": get_locale(current_language),
             "language_options": get_language_options(),
@@ -280,8 +288,10 @@ def create_app(config: WebConfig) -> Flask:
         # Los endpoints JSON de la API se autentican por token, no por sesion
         # de usuario, asi que no deben pasar por el flujo de setup/login web.
         if endpoint.startswith("api_"):
+            # Existing token integrations always read the original installation.
+            g.tracking_account = identity_repo().list_tracking_accounts()[0]
             return None
-        if get_repo().user_count() == 0 and endpoint != "setup":
+        if identity_repo().user_count() == 0 and endpoint != "setup":
             return redirect(url_for("setup"))
         current_user = get_current_user()
         if current_user is not None and not bool(current_user.get("enabled", 1)):
@@ -290,11 +300,32 @@ def create_app(config: WebConfig) -> Flask:
             session["language"] = language
             flash(translate(language, "Tu usuario esta deshabilitado."), "error")
             return redirect(url_for("login"))
+        if current_user and endpoint not in ("service_worker", "manifest_file"):
+            accounts = identity_repo().list_tracking_accounts()
+            selected = next((a for a in accounts if a["id"] == session.get("tracking_id")), None)
+            if len(accounts) == 1:
+                selected = accounts[0]
+                session["tracking_id"] = selected["id"]
+            g.tracking_account = selected
+            if endpoint in billing_endpoints:
+                if selected is None:
+                    return redirect(url_for("tracking_accounts"))
+                scope = request.args.get("tracking")
+                if (scope is not None and scope != str(selected["id"])) or (
+                    request.method == "POST" and len(accounts) > 1 and scope is None
+                ):
+                    flash(tr("La cuenta activa cambió. Abrí el período desde el dashboard."), "error")
+                    return redirect(url_for("dashboard"))
+                with repo_lock:
+                    if selected["id"] not in tracking_repos:
+                        folder = config.db_path.with_name(config.db_path.name + ".accounts")
+                        tracking_repos[selected["id"]] = CostsRepository(folder / f'{selected["id"]}.sqlite3')
+                    g.billing_repo = tracking_repos[selected["id"]]
         return None
 
     @app.route("/setup", methods=["GET", "POST"])
     def setup() -> Any:
-        if get_repo().user_count() > 0:
+        if identity_repo().user_count() > 0:
             return redirect(url_for("login"))
 
         if request.method == "POST":
@@ -312,7 +343,7 @@ def create_app(config: WebConfig) -> Flask:
                 flash(tr("Las contrasenas no coinciden."), "error")
             else:
                 try:
-                    user_id = get_repo().create_user(
+                    user_id = identity_repo().create_user(
                         username,
                         generate_password_hash(password),
                         role="admin",
@@ -330,7 +361,7 @@ def create_app(config: WebConfig) -> Flask:
 
     @app.route("/login", methods=["GET", "POST"])
     def login() -> Any:
-        if get_repo().user_count() == 0:
+        if identity_repo().user_count() == 0:
             return redirect(url_for("setup"))
         if get_current_user() is not None:
             return redirect(url_for("dashboard"))
@@ -338,10 +369,11 @@ def create_app(config: WebConfig) -> Flask:
         if request.method == "POST":
             username = request.form.get("username", "").strip()
             password = request.form.get("password", "")
-            user = get_repo().get_user_by_username(username)
+            user = identity_repo().get_user_by_username(username)
             if user is None or not bool(user.get("enabled", 1)) or not check_password_hash(user["password_hash"], password):
                 flash(tr("Usuario o contrasena incorrectos."), "error")
             else:
+                session.clear()
                 session["user_id"] = user["id"]
                 session["language"] = normalize_language(user.get("language"))
                 flash(tr("Sesion iniciada."), "success")
@@ -384,11 +416,13 @@ def create_app(config: WebConfig) -> Flask:
         tariff_price_chart = build_tariff_price_chart(dashboard_data.summaries)
         fixed_charge_chart = build_fixed_charge_chart(dashboard_data.summaries)
         yearly_change = build_yearly_change_summary(dashboard_data.summaries)
+        selection = set(request.args.getlist("period", type=int)) if "filter" in request.args else None
         return render_template(
             "dashboard.html",
             periods=periods,
             summaries=dashboard_data.summaries,
             current_summary=current_summary,
+            savings=aggregate_savings(dashboard_data.summaries, selection),
             consumption_chart=consumption_chart,
             costs_chart=costs_chart,
             tariff_price_chart=tariff_price_chart,
@@ -401,7 +435,7 @@ def create_app(config: WebConfig) -> Flask:
     @app.route("/account")
     @login_required
     def account() -> Any:
-        repo = get_repo()
+        repo = identity_repo()
         return render_template(
             "account.html",
             users=repo.list_users() if is_admin_user(get_current_user()) else [],
@@ -415,7 +449,7 @@ def create_app(config: WebConfig) -> Flask:
             return redirect(url_for("login"))
 
         language = normalize_language(request.form.get("language"))
-        get_repo().update_user_language(int(user["id"]), language)
+        identity_repo().update_user_language(int(user["id"]), language)
         session["language"] = language
         flash(translate(language, "Idioma actualizado."), "success")
         return redirect(url_for("account"))
@@ -438,7 +472,7 @@ def create_app(config: WebConfig) -> Flask:
         elif new_password != confirm_password:
             flash(tr("Las nuevas contrasenas no coinciden."), "error")
         else:
-            get_repo().update_user_password(int(user["id"]), generate_password_hash(new_password))
+            identity_repo().update_user_password(int(user["id"]), generate_password_hash(new_password))
             flash(tr("Contrasena actualizada."), "success")
         return redirect(url_for("account"))
 
@@ -461,7 +495,7 @@ def create_app(config: WebConfig) -> Flask:
             flash(tr("Las contrasenas no coinciden."), "error")
         else:
             try:
-                get_repo().create_user(
+                identity_repo().create_user(
                     username,
                     generate_password_hash(password),
                     role=role,
@@ -483,18 +517,66 @@ def create_app(config: WebConfig) -> Flask:
             flash(tr("No puedes deshabilitar tu propio usuario."), "error")
             return redirect(url_for("account"))
 
-        target_user = get_repo().get_user_by_id(user_id)
+        target_user = identity_repo().get_user_by_id(user_id)
         if target_user is None:
             flash(tr("Usuario inexistente."), "error")
             return redirect(url_for("account"))
 
         enabled = request.form.get("enabled") == "1"
-        get_repo().update_user_enabled(user_id, enabled)
+        identity_repo().update_user_enabled(user_id, enabled)
         flash(
             tr("Usuario habilitado." if enabled else "Usuario deshabilitado."),
             "success",
         )
         return redirect(url_for("account"))
+
+    @app.post("/account/theme")
+    @login_required
+    def change_theme() -> Any:
+        theme = request.form.get("theme")
+        if theme not in ("light", "dark"):
+            abort(400)
+        identity_repo().update_user_theme(session["user_id"], theme)
+        return redirect(url_for("account"))
+
+    @app.get("/tracking")
+    @login_required
+    def tracking_accounts() -> Any:
+        return render_template("tracking.html", accounts=identity_repo().list_tracking_accounts(),
+                               default_bridge=get_web_config().bridge_url)
+
+    @app.post("/tracking/<int:account_id>/select")
+    @login_required
+    def select_tracking(account_id: int) -> Any:
+        if not any(a["id"] == account_id for a in identity_repo().list_tracking_accounts()):
+            abort(404)
+        session["tracking_id"] = account_id
+        return redirect(url_for("dashboard", tracking=account_id))
+
+    @app.post("/tracking/new")
+    @app.post("/tracking/<int:account_id>/edit")
+    @admin_required
+    def save_tracking(account_id: int | None = None) -> Any:
+        name = request.form.get("name", "").strip()
+        bridge = request.form.get("bridge_url", "").strip().rstrip("/")
+        try:
+            parts = urlsplit(bridge)
+            if not name or len(name) > 80 or (not bridge and account_id != 1):
+                raise ValueError
+            if bridge and (parts.scheme not in ("http", "https") or not parts.hostname
+                           or parts.username is not None or parts.query or parts.fragment
+                           or any(c.isspace() for c in bridge)):
+                raise ValueError
+            if bridge:
+                _ = parts.port  # Validate port syntax and range.
+            identity_repo().save_tracking_account(account_id, name, bridge)
+        except ValueError:
+            flash(tr("Ingresá un nombre y una URL HTTP o HTTPS válida para el bridge."), "error")
+        except sqlite3.IntegrityError:
+            flash(tr("Ya existe una cuenta de seguimiento con ese nombre."), "error")
+        except KeyError:
+            abort(404)
+        return redirect(url_for("tracking_accounts"))
 
     @app.route("/settings")
     @admin_required
@@ -867,6 +949,14 @@ def create_app(config: WebConfig) -> Flask:
             "periods": [build_api_period_payload(summary) for summary in data.summaries],
         })
 
+    billing_endpoints = {rule.endpoint for rule in app.url_map.iter_rules()
+                         if rule.rule == "/" or rule.rule.startswith(("/settings", "/periods"))}
+
+    @app.url_defaults
+    def bind_billing_links(endpoint: str, values: dict[str, Any]) -> None:
+        if endpoint in billing_endpoints and has_request_context() and g.get("tracking_account"):
+            values.setdefault("tracking", g.tracking_account["id"])
+
     return app
 
 
@@ -990,8 +1080,16 @@ def build_api_period_payload(summary: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def get_repo() -> CostsRepository:
+def identity_repo() -> CostsRepository:
     return current_app.extensions["repo"]
+
+
+def get_repo() -> CostsRepository:
+    return g.get("billing_repo") or identity_repo()
+
+
+def current_bridge_url() -> str:
+    return (g.get("tracking_account") or {}).get("bridge_url") or get_web_config().bridge_url
 
 
 def get_web_config() -> WebConfig:
@@ -1002,7 +1100,7 @@ def get_current_user() -> dict[str, Any] | None:
     user_id = session.get("user_id")
     if not isinstance(user_id, int):
         return None
-    return get_repo().get_user_by_id(user_id)
+    return identity_repo().get_user_by_id(user_id)
 
 
 def is_admin_user(user: dict[str, Any] | None) -> bool:
@@ -1316,7 +1414,7 @@ def build_dashboard_data(periods: list[dict[str, Any]]) -> DashboardData:
         return DashboardData(bridge_data=None, bridge_error=None, summaries=[])
 
     try:
-        bridge_data = fetch_bridge_data(get_web_config().bridge_url, get_web_config().http_timeout)
+        bridge_data = fetch_bridge_data(current_bridge_url(), get_web_config().http_timeout)
     except Exception as exc:  # noqa: BLE001
         bridge_error = str(exc)
         current_app.logger.warning("no se pudo leer el bridge: %s", exc)
@@ -1337,6 +1435,17 @@ def build_dashboard_data(periods: list[dict[str, Any]]) -> DashboardData:
         summaries.append(localize_summary_data(summary, language))
 
     return DashboardData(bridge_data=bridge_data, bridge_error=bridge_error, summaries=summaries)
+
+
+def aggregate_savings(summaries: list[dict[str, Any]], selected: set[int] | None) -> dict[str, Any]:
+    rows = [s for s in summaries if selected is None or s["period"]["id"] in selected]
+    cent = Decimal("0.01")
+    # Sum the invoice amounts as displayed per period, including credits.
+    billed = sum((Decimal(str(s["total"])).quantize(cent) for s in rows), Decimal(0))
+    estimate = sum((Decimal(str(s["load_variant"]["total"])).quantize(cent) for s in rows), Decimal(0))
+    return {"billed": float(billed), "estimate": float(estimate), "saved": float(estimate - billed),
+            "ids": {s["period"]["id"] for s in rows},
+            "partial": any(s.get("has_inverter_issue") for s in rows)}
 
 
 def build_consumption_comparison_data(summaries: list[dict[str, Any]]) -> ConsumptionComparisonData:

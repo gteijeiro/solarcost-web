@@ -2007,3 +2007,59 @@ code {
     font-size: 0.78rem;
   }
 }
+
+.tracking-rail, .period-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .6rem;
+}
+.tracking-rail { color: var(--muted); overflow-wrap: anywhere; font-size: .9rem; }
+.tracking-rail a, .site-card summary, .period-filter summary { color: var(--brand); font-weight: 700; }
+.site-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+.site-card, .period-filter { border: 1px solid var(--line); border-radius: 14px; padding: 1rem; }
+.site-card { overflow-wrap: anywhere; }
+.site-card h3 { margin-top: 0; }
+.site-card details, .theme-form { margin-top: 1rem; }
+.site-card summary, .period-filter summary { cursor: pointer; }
+.period-options { margin: 1rem 0; }
+.period-options label { display: inline-flex; align-items: center; gap: .4rem; }
+.period-options input { width: 1.1rem; height: 1.1rem; accent-color: var(--brand); }
+.balance-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.5rem; align-items: center; }
+.balance-ring { height: clamp(14rem, 24vw, 20rem); min-width: 0; }
+.balance-amounts { display: grid; gap: .8rem; font-variant-numeric: tabular-nums; }
+.balance-amounts div { border-inline-start: 4px solid #478bd3; padding-inline-start: 1rem; }
+.balance-amounts div:nth-child(2) { border-color: #1fa382; }
+.balance-amounts div:last-child { border-color: var(--line); }
+.balance-amounts dt { color: var(--muted); }
+.balance-amounts dd { margin: 0; font-size: clamp(1.3rem, 3vw, 2rem); font-weight: 800; }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111c1b;
+  --bg-strong: #182724;
+  --surface: #1c2b29;
+  --surface-strong: #243633;
+  --text: #ecf3ed;
+  --muted: #b5c6c1;
+  --line: #40514d;
+  --brand: #78dac3;
+  --brand-soft: #23433c;
+  --accent: #f1bc75;
+  --danger: #ffaba7;
+  --warning: #ffd18c;
+  --success: #8bdfaa;
+  --color-money: #83dfb2;
+  --color-energy: #9ccaff;
+  --shadow: 0 12px 32px #0a111144;
+}
+[data-theme="dark"] body { background: radial-gradient(ellipse at top right, #21352f, transparent 55%), var(--bg); }
+[data-theme="dark"] :is(.sidebar,.hero-card,.status-card,.chart-card,.metric-card,.bridge-rail) { background: var(--surface); }
+[data-theme="dark"] :is(.nav-user,.nav-toggle,.sidebar-collapse-toggle,.sidebar-link,.ghost-button,.list-card,
+  .overview-chip,.status-note,.status-inline-list span,.toggle-button,.source-toggle-button,
+  .checkbox-label,.responsive-detail-table tr,.responsive-detail-table tr:hover) { background: var(--surface-strong); }
+[data-theme="dark"] :is(.primary-button,.toggle-button.is-active,.source-toggle-button.is-active) { background: #196454; color: white; }
+[data-theme="dark"] :is(.metric-card-money,.metric-card-savings) :is(strong,.metric-subvalue) { color: var(--color-money); }
+[data-theme="dark"] :is(.metric-card-kwh,.metric-card-source-inverter) :is(strong,.metric-subvalue) { color: var(--color-energy); }
+[data-theme="dark"] :is(code,.metric-card-source-utility .metric-subvalue,a:not([class])) { color: var(--brand); }
+[data-theme="dark"] .metric-card-inflation .metric-subvalue { color: var(--accent); }

@@ -93,6 +93,23 @@ rm -rf /ruta/al/directorio/de/trabajo
 
 ## Uso diario
 
+En **Cuentas de seguimiento** el administrador puede agregar instalaciones con
+un nombre y la URL de su bridge. Cada una tiene sus propios periodos, tarifas,
+conceptos y configuracion. Los usuarios habilitados comparten las instalaciones
+con sus permisos habituales. Si hay una sola, se abre directamente; con varias,
+se elige una al iniciar sesion. El nombre de la cuenta activa aparece arriba.
+
+La cuenta **Principal** conserva la base existente y, salvo que se indique otra
+URL, usa `SA_COSTS_BRIDGE_URL`. La API JSON sigue consultando esa cuenta. Las
+bases de las instalaciones agregadas estan en `<archivo SQLite>.accounts/`,
+junto a la base principal. Para un respaldo completo, conservar ambas con la
+web detenida; la exportacion JSON de configuracion corresponde a la cuenta activa.
+
+En el dashboard, **Ahorro acumulado** compara la suma de las facturas calculadas
+con el costo estimado de cubrir toda la carga desde la red. La diferencia es
+el ahorro. El filtro comienza con todos los periodos y solo afecta ese grafico.
+En **Cuenta > Apariencia** cada usuario puede elegir tema claro u oscuro.
+
 El bridge debe estar funcionando antes de iniciar la web.
 
 Para ver logs:

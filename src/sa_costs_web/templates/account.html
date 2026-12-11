@@ -54,6 +54,15 @@
         </label>
         <button type="submit" class="primary-button">{{ t('Guardar idioma') }}</button>
       </form>
+      <form method="post" action="{{ url_for('change_theme') }}" class="stack-form theme-form">
+        <label>{{ t('Apariencia') }}
+          <select name="theme">
+            <option value="light" {% if current_user.theme == 'light' %}selected{% endif %}>{{ t('Claro') }}</option>
+            <option value="dark" {% if current_user.theme == 'dark' %}selected{% endif %}>{{ t('Oscuro') }}</option>
+          </select>
+        </label>
+        <button class="primary-button">{{ t('Guardar apariencia') }}</button>
+      </form>
     </article>
   </section>
 

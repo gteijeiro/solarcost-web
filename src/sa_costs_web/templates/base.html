@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="{{ current_language }}">
+<html lang="{{ current_language }}" data-theme="{{ current_user.theme if current_user else 'light' }}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0f766e">
+    <meta name="theme-color" content="{{ '#152521' if current_user and current_user.theme == 'dark' else '#0f766e' }}">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -99,6 +99,12 @@
         </header>
 
         <main class="content">
+          {% if current_user and request.endpoint != 'tracking_accounts' %}
+            <div class="tracking-rail">
+              <a href="{{ url_for('tracking_accounts') }}">{{ t('Cuentas de seguimiento') }}</a>
+              {% if tracking_account %}<span>/</span> <strong>{{ tracking_account.name }}</strong>{% endif %}
+            </div>
+          {% endif %}
           {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
               <section class="flash-stack">

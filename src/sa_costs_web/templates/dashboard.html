@@ -97,6 +97,42 @@
           <span>{{ current_summary.inverter_issue_summary }}</span>
         </article>
       </section>
+      <section class="panel" id="solar-balance">
+        <p class="eyebrow">{{ t('Balance solar') }}</p>
+        <h2>{{ t('Ahorro acumulado') }}</h2>
+        <p>{{ t('Compara la factura calculada de cada período con lo que costaría cubrir toda la carga desde la red.') }}</p>
+        <form method="get" action="{{ url_for('dashboard', _anchor='solar-balance') }}">
+          <input type="hidden" name="filter" value="1">
+          <input type="hidden" name="tracking" value="{{ tracking_account.id }}">
+          <details class="period-filter">
+            <summary>{{ t('Seleccionar períodos') }} · {{ savings.ids|length }}/{{ summaries|length }}</summary>
+            <div class="period-options">
+              {% for summary in summaries %}
+                <label><input type="checkbox" name="period" value="{{ summary.period.id }}" {% if summary.period.id in savings.ids %}checked{% endif %}> {{ summary.period.name }}</label>
+              {% endfor %}
+            </div>
+            <button class="primary-button">{{ t('Aplicar') }}</button>
+            <a class="ghost-button" href="{{ url_for('dashboard', _anchor='solar-balance') }}">{{ t('Todos los períodos') }}</a>
+          </details>
+        </form>
+        {% if savings.ids %}
+          <div class="balance-grid">
+            {% if savings.billed or savings.saved %}
+              <div class="balance-ring" data-savings-chart aria-hidden="true"
+                   data-billed="{{ savings.billed }}" data-saved="{{ savings.saved }}"
+                   data-billed-label="{{ t('Factura calculada') }}" data-saved-label="{{ t('Ahorro solar estimado') }}"></div>
+            {% endif %}
+            <dl class="balance-amounts">
+              <div><dt>{{ t('Factura calculada') }}</dt><dd>{{ money_text(savings.billed) }}</dd></div>
+              <div><dt>{{ t('Ahorro solar estimado') }}</dt><dd>{{ money_text(savings.saved) }}</dd></div>
+              <div><dt>{{ t('Costo estimado sin solar') }}</dt><dd>{{ money_text(savings.estimate) }}</dd></div>
+            </dl>
+          </div>
+          {% if savings.partial %}<p class="badge badge-warning">{{ t('Hay períodos con mediciones incompletas o marcadas para revisión.') }}</p>{% endif %}
+        {% else %}
+          <p>{{ t('Seleccioná al menos un período para ver el balance.') }}</p>
+        {% endif %}
+      </section>
     {% endif %}
 
     <section class="panel">

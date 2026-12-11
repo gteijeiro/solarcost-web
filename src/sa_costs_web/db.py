@@ -55,6 +55,14 @@ class CostsRepository:
                     created_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS tracking_accounts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                    bridge_url TEXT NOT NULL
+                );
+                INSERT OR IGNORE INTO tracking_accounts (id, name, bridge_url)
+                VALUES (1, 'Principal', '');
+
                 CREATE TABLE IF NOT EXISTS billing_periods (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL,
@@ -114,6 +122,8 @@ class CostsRepository:
             )
             self._ensure_system_sections(conn)
             user_columns = {str(row["name"]) for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+            if "theme" not in user_columns:
+                conn.execute("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'light'")
             if "role" not in user_columns:
                 conn.execute(
                     "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'"
@@ -325,6 +335,24 @@ class CostsRepository:
         with self._connection() as conn:
             row = conn.execute("SELECT COUNT(*) AS total FROM users").fetchone()
         return int(row["total"]) if row is not None else 0
+
+    def list_tracking_accounts(self) -> list[dict[str, Any]]:
+        with self._connection() as conn:
+            return [dict(row) for row in conn.execute("SELECT * FROM tracking_accounts ORDER BY id")]
+
+    def save_tracking_account(self, account_id: int | None, name: str, bridge_url: str) -> int:
+        with self._connection() as conn:
+            if account_id is None:
+                cur = conn.execute("INSERT INTO tracking_accounts (name, bridge_url) VALUES (?, ?)", (name, bridge_url))
+                return int(cur.lastrowid)
+            cur = conn.execute("UPDATE tracking_accounts SET name = ?, bridge_url = ? WHERE id = ?", (name, bridge_url, account_id))
+            if not cur.rowcount:
+                raise KeyError(account_id)
+            return account_id
+
+    def update_user_theme(self, user_id: int, theme: str) -> None:
+        with self._connection() as conn:
+            conn.execute("UPDATE users SET theme = ? WHERE id = ?", (theme, user_id))
 
     def create_user(
         self,
